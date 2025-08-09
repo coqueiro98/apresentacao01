@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>WebGIS - Tanguá, RJ</title>
+
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+          integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+          crossorigin=""/>
+
+    <!-- Estilo personalizado -->
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            height: 100%;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f4f6f9;
+        }
+
+        #map {
+            width: 100%;
+            height: 100vh;
+            z-index: 1;
+        }
+
+        /* Estilos removidos da barra lateral */
+    </style>
+</head>
+<body>
+    <!-- O controle de camadas está disponível no canto superior direito do mapa -->
+
+    <!-- Mapa -->
+    <div id="map"></div>
+
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+            integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+            crossorigin=""></script>
+
+    <script>
+        // Inicializa o mapa
+        const map = L.map('map');
+
+        // === Camadas Base ===
+        const osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+        });
+
+        const satellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+            attribution: 'Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community'
+        });
+
+        const topo = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {
+            attribution: 'Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ, TomTom, Intermap, iPC, USGS, FAO, NPS, NRCAN, GeoBase, Kadaster NL, Ordnance Survey, Esri Japan, METI, Esri China (Hong Kong), and the GIS User Community'
+        });
+        
+        // Definindo os mapas base como um objeto para o controle de camadas
+        const baseMaps = {
+            "OpenStreetMap": osm,
+            "Imagem de Satélite": satellite,
+            "Mapa Topográfico": topo
+        };
+        
+        // Adicionando o mapa base padrão
+        osm.addTo(map);
+
+        // === CARREGAMENTO DOS DADOS GEOJSON ===
+        
+        // Função para carregar arquivos GeoJSON
+        async function carregarGeoJSON(url) {
+            try {
+                const resposta = await fetch(url);
+                if (!resposta.ok) {
+                    throw new Error(`Erro ao carregar ${url}: ${resposta.status}`);
+                }
+                return await resposta.json();
+            } catch (erro) {
+                console.error(`Falha ao carregar ${url}:`, erro);
+                return null;
+            }
+        }
+        
+        // Carregamento inicial dos dados
+        let camadaMunicipio, camadaBairros, camadaInundacaoAltoRisco, camadaInundacaoMuitoAltoRisco;
+        
+        // Função para inicializar as camadas após o carregamento
+        async function inicializarCamadas() {
+            try {
+                // Carregando os dados GeoJSON dos arquivos
+                const [municipioData, bairrosData, inundacaoAltoRiscoData, inundacaoMuitoAltoRiscoData] = await Promise.all([
+                    // Novos dados dos arquivos
+                    carregarGeoJSON('data/municipio.geojson'),
+                    carregarGeoJSON('data/bairros.geojson'),
+                    carregarGeoJSON('data/inundacao-altorisco.geojson'),
+                    carregarGeoJSON('data/inundacao-muitoaltorisco.geojson')
+                ]);
+                
+                // Atribuindo os dados às variáveis
+                municipioData && (camadaMunicipio = municipioData);
+                bairrosData && (camadaBairros = bairrosData);
+                inundacaoAltoRiscoData && (camadaInundacaoAltoRisco = inundacaoAltoRiscoData);
+                inundacaoMuitoAltoRiscoData && (camadaInundacaoMuitoAltoRisco = inundacaoMuitoAltoRiscoData);
+                
+                // Inicializar as camadas no mapa
+                inicializarMapaComCamadas();
+            } catch (erro) {
+                console.error('Erro ao inicializar camadas:', erro);
+            }
+        }
+        
+        // Chamando a função para inicializar as camadas
+        inicializarCamadas();
+        
+        // === Estilos e Popups ===
+
+        // Estilo do polígono (município)
+        function styleMunicipio(feature) {
+            return {
+                fillColor: '#3388ff',
+                weight: 2,
+                color: '#000',
+                opacity: 0.8,
+                fillOpacity: 0.2
+            };
+        }
+
+        // Estilo do rio
+        function styleRio() {
+            return {
+                color: '#1f78b4',
+                weight: 4,
+                opacity: 0.9,
+                dashArray: "5, 5"
+            };
+        }
+
+        // Popup reutilizável
+        function bindInfo(layer, properties) {
+            let content = "<div style='line-height: 1.5; font-size: 0.95em;'>";
+            for (let [key, value] of Object.entries(properties)) {
+                // Substituir "Bairro" pelo nome real do bairro
+                const displayKey = key === 'nome' || key === 'name' || key === 'NOME' ? '' : key.charAt(0).toUpperCase() + key.slice(1);
+                if (displayKey) {
+                    content += `<b>${displayKey}:</b> ${value}<br>`;
+                } else {
+                    content += `<b>${value}</b><br>`; // Apenas o nome do bairro em destaque
+                }
+            }
+            content += "</div>";
+            layer.bindPopup(content);
+        }
+
+        // Estilos para as novas camadas
+        function styleBairros(feature) {
+            return {
+                fillColor: '#9c27b0',
+                weight: 1.5,
+                color: '#6a1b9a',
+                opacity: 0.8,
+                fillOpacity: 0.15
+            };
+        }
+
+        function styleInundacaoAltoRisco(feature) {
+            return {
+                fillColor: '#ff9800',
+                weight: 1,
+                color: '#e65100',
+                opacity: 0.8,
+                fillOpacity: 0.4
+            };
+        }
+
+        function styleInundacaoMuitoAltoRisco(feature) {
+            return {
+                fillColor: '#f44336',
+                weight: 1,
+                color: '#b71c1c',
+                opacity: 0.8,
+                fillOpacity: 0.5
+            };
+        }
+
+        // As camadas são criadas dentro da função inicializarMapaComCamadas
+        
+        // Função para inicializar o mapa com as camadas
+        function inicializarMapaComCamadas() {
+            // Criando as camadas
+            let camadaMunicipioLeaflet, camadaBairrosLeaflet, camadaInundacaoAltoRiscoLeaflet, camadaInundacaoMuitoAltoRiscoLeaflet;
+            const overlayMaps = {};
+            
+            // Camada do Município
+            if (camadaMunicipio) {
+                camadaMunicipioLeaflet = L.geoJSON(camadaMunicipio, {
+                    style: styleMunicipio,
+                    onEachFeature: (feature, layer) => {
+                        bindInfo(layer, feature.properties);
+                    }
+                });
+                overlayMaps["Município de Tanguá"] = camadaMunicipioLeaflet;
+                camadaMunicipioLeaflet.addTo(map); // Adiciona por padrão
+                
+                // Centralizar o mapa na camada do município
+                map.fitBounds(camadaMunicipioLeaflet.getBounds());
+            } else {
+                console.error('Dados do município não foram carregados corretamente');
+            }
+
+            // Camada de Bairros com controle individual
+            if (camadaBairros) {
+                // Armazenar referências para cada bairro
+                const bairrosIndividuais = {};
+                const gruposBairros = {};
+                
+                // Criar um grupo para todos os bairros
+                const grupoBairrosTodos = L.layerGroup();
+                
+                // Processar cada bairro individualmente
+                camadaBairrosLeaflet = L.geoJSON(camadaBairros, {
+                    style: styleBairros,
+                    onEachFeature: (feature, layer) => {
+                        // Adicionar popup com informações
+                        bindInfo(layer, feature.properties);
+                        
+                        // Obter o nome do bairro ou usar um identificador padrão
+                        const nomeBairro = feature.properties.NM_BAIRRO || 
+                                          feature.properties.nome || 
+                                          feature.properties.name || 
+                                          feature.properties.NOME || 
+                                          `Bairro ${Object.keys(bairrosIndividuais).length + 1}`;
+                        
+                        // Armazenar referência ao layer do bairro
+                        bairrosIndividuais[nomeBairro] = layer;
+                        
+                        // Criar um grupo para este bairro específico
+                        const grupoBairro = L.layerGroup([layer]);
+                        gruposBairros[nomeBairro] = grupoBairro;
+                        
+                        // Adicionar ao grupo principal
+                        grupoBairro.addTo(grupoBairrosTodos);
+                    }
+                });
+                
+                // Adicionar o grupo principal ao mapa
+                grupoBairrosTodos.addTo(map);
+                
+                // Adicionar a camada principal ao controle de camadas
+                overlayMaps["Bairros"] = grupoBairrosTodos;
+                
+                // Criar um controle personalizado para os bairros individuais
+                criarControleBairros(bairrosIndividuais, gruposBairros, map);
+            }
+
+            // Camada de Inundação - Alto Risco
+            if (camadaInundacaoAltoRisco) {
+                camadaInundacaoAltoRiscoLeaflet = L.geoJSON(camadaInundacaoAltoRisco, {
+                    style: styleInundacaoAltoRisco,
+                    onEachFeature: (feature, layer) => {
+                        bindInfo(layer, feature.properties);
+                    }
+                });
+                overlayMaps["Inundação - Alto Risco"] = camadaInundacaoAltoRiscoLeaflet;
+                camadaInundacaoAltoRiscoLeaflet.addTo(map); // Adiciona por padrão
+            }
+
+            // Camada de Inundação - Muito Alto Risco
+            if (camadaInundacaoMuitoAltoRisco) {
+                camadaInundacaoMuitoAltoRiscoLeaflet = L.geoJSON(camadaInundacaoMuitoAltoRisco, {
+                    style: styleInundacaoMuitoAltoRisco,
+                    onEachFeature: (feature, layer) => {
+                        bindInfo(layer, feature.properties);
+                    }
+                });
+                overlayMaps["Inundação - Muito Alto Risco"] = camadaInundacaoMuitoAltoRiscoLeaflet;
+                camadaInundacaoMuitoAltoRiscoLeaflet.addTo(map); // Adiciona por padrão
+            }
+            
+            // Adicionando o controle de camadas ao mapa com as camadas base e sobreposições
+            L.control.layers(baseMaps, overlayMaps, {position: 'topleft'}).addTo(map);
+            
+            // Escala
+            L.control.scale({ position: 'bottomleft' }).addTo(map);
+            
+            // Adicionar controle de transparência para cada camada
+            adicionarControleTransparencia(overlayMaps);
+        }
+        
+        // Função para criar controle personalizado para os bairros
+        function criarControleBairros(bairrosIndividuais, gruposBairros, mapa) {
+            // Criar um painel de controle para os bairros
+            const controlDiv = L.DomUtil.create('div', 'leaflet-control leaflet-control-bairros');
+            controlDiv.style.backgroundColor = 'white';
+            controlDiv.style.padding = '10px';
+            controlDiv.style.borderRadius = '5px';
+            controlDiv.style.boxShadow = '0 1px 5px rgba(0,0,0,0.4)';
+            controlDiv.style.maxHeight = '300px';
+            controlDiv.style.overflowY = 'auto';
+            controlDiv.style.width = '250px';
+            
+            // Título do controle e botão para esconder
+            const headerDiv = L.DomUtil.create('div', '', controlDiv);
+            headerDiv.style.display = 'flex';
+            headerDiv.style.justifyContent = 'space-between';
+            headerDiv.style.alignItems = 'center';
+            headerDiv.style.marginBottom = '8px';
+            
+            const titulo = L.DomUtil.create('div', '', headerDiv);
+            titulo.innerHTML = '<strong>Controle de Bairros</strong>';
+            
+            // Botão para esconder/mostrar o conteúdo
+            const toggleButton = L.DomUtil.create('button', '', headerDiv);
+            toggleButton.innerHTML = '▼';
+            toggleButton.style.border = 'none';
+            toggleButton.style.background = '#f0f0f0';
+            toggleButton.style.borderRadius = '3px';
+            toggleButton.style.padding = '2px 5px';
+            toggleButton.style.cursor = 'pointer';
+            toggleButton.title = 'Esconder/Mostrar';
+            
+            // Conteúdo que será escondido/mostrado
+            const conteudoDiv = L.DomUtil.create('div', '', controlDiv);
+            
+            // Evitar que o mapa se mova ao interagir com o botão
+            L.DomEvent.disableClickPropagation(toggleButton);
+            
+            // Adicionar evento para esconder/mostrar o conteúdo
+            L.DomEvent.on(toggleButton, 'click', function() {
+                if (conteudoDiv.style.display === 'none') {
+                    conteudoDiv.style.display = 'block';
+                    toggleButton.innerHTML = '▼';
+                } else {
+                    conteudoDiv.style.display = 'none';
+                    toggleButton.innerHTML = '►';
+                }
+            });
+            
+            // Adicionar opção para selecionar/deselecionar todos
+            const todosContainer = L.DomUtil.create('div', '', conteudoDiv);
+            todosContainer.style.marginBottom = '10px';
+            todosContainer.style.borderBottom = '1px solid #ccc';
+            todosContainer.style.paddingBottom = '5px';
+            
+            const todosLabel = L.DomUtil.create('label', '', todosContainer);
+            const todosCheckbox = L.DomUtil.create('input', '', todosLabel);
+            todosCheckbox.type = 'checkbox';
+            todosCheckbox.checked = true;
+            todosLabel.appendChild(document.createTextNode(' Selecionar Todos'));
+            
+            // Evitar que o mapa se mova ao interagir com o checkbox
+            L.DomEvent.disableClickPropagation(todosCheckbox);
+            
+            // Adicionar seletor de cores
+            const coresContainer = L.DomUtil.create('div', '', conteudoDiv);
+            coresContainer.style.marginBottom = '10px';
+            coresContainer.style.borderBottom = '1px solid #ccc';
+            coresContainer.style.paddingBottom = '5px';
+            
+            // Cabeçalho do seletor de cores com botão para esconder
+            const coresHeaderDiv = L.DomUtil.create('div', '', coresContainer);
+            coresHeaderDiv.style.display = 'flex';
+            coresHeaderDiv.style.justifyContent = 'space-between';
+            coresHeaderDiv.style.alignItems = 'center';
+            coresHeaderDiv.style.marginBottom = '5px';
+            
+            const coresTitulo = L.DomUtil.create('div', '', coresHeaderDiv);
+            coresTitulo.innerHTML = '<strong>Cores dos Bairros</strong>';
+            
+            // Botão para esconder/mostrar o seletor de cores
+            const toggleCoresButton = L.DomUtil.create('button', '', coresHeaderDiv);
+            toggleCoresButton.innerHTML = '▼';
+            toggleCoresButton.style.border = 'none';
+            toggleCoresButton.style.background = '#f0f0f0';
+            toggleCoresButton.style.borderRadius = '3px';
+            toggleCoresButton.style.padding = '2px 5px';
+            toggleCoresButton.style.cursor = 'pointer';
+            toggleCoresButton.title = 'Esconder/Mostrar Cores';
+            
+            // Conteúdo do seletor de cores
+            const coresPaletaDiv = L.DomUtil.create('div', '', coresContainer);
+            
+            // Cores disponíveis
+            const cores = [
+                '#FFFFFF', // Branco
+                '#9c27b0', '#673ab7', '#3f51b5', '#2196f3', '#03a9f4', 
+                '#00bcd4', '#009688', '#4caf50', '#8bc34a', '#cddc39', 
+                '#ffeb3b', '#ffc107', '#ff9800', '#ff5722', '#f44336'
+            ];
+            
+            // Criar a paleta de cores
+            const paletaDiv = L.DomUtil.create('div', '', coresPaletaDiv);
+            paletaDiv.style.display = 'flex';
+            paletaDiv.style.flexWrap = 'wrap';
+            paletaDiv.style.justifyContent = 'center';
+            
+            cores.forEach(cor => {
+                const corBox = L.DomUtil.create('div', '', paletaDiv);
+                corBox.style.width = '20px';
+                corBox.style.height = '20px';
+                corBox.style.backgroundColor = cor;
+                corBox.style.margin = '3px';
+                corBox.style.cursor = 'pointer';
+                corBox.style.border = '1px solid #ccc';
+                corBox.style.borderRadius = '3px';
+                corBox.title = cor;
+                
+                // Evitar que o mapa se mova ao interagir com a cor
+                L.DomEvent.disableClickPropagation(corBox);
+                
+                // Aplicar a cor aos bairros quando clicada
+                L.DomEvent.on(corBox, 'click', function() {
+                    // Aplicar a cor a todos os bairros selecionados
+                    checkboxes.forEach(checkbox => {
+                        if (checkbox.checked) {
+                            const nomeBairro = checkbox.dataset.bairro;
+                            const layer = bairrosIndividuais[nomeBairro];
+                            if (layer) {
+                                layer.setStyle({
+                                    fillColor: cor,
+                                    color: cor
+                                });
+                            }
+                        }
+                    });
+                });
+            });
+            
+            // Evitar que o mapa se mova ao interagir com o botão
+            L.DomEvent.disableClickPropagation(toggleCoresButton);
+            
+            // Adicionar evento para esconder/mostrar o seletor de cores
+            L.DomEvent.on(toggleCoresButton, 'click', function() {
+                if (coresPaletaDiv.style.display === 'none') {
+                    coresPaletaDiv.style.display = 'block';
+                    toggleCoresButton.innerHTML = '▼';
+                } else {
+                    coresPaletaDiv.style.display = 'none';
+                    toggleCoresButton.innerHTML = '►';
+                }
+            });
+            
+            // Adicionar um checkbox para cada bairro
+            const bairrosContainer = L.DomUtil.create('div', '', conteudoDiv);
+            const checkboxes = [];
+            
+            Object.keys(bairrosIndividuais).sort().forEach(nomeBairro => {
+                const container = L.DomUtil.create('div', '', bairrosContainer);
+                container.style.marginBottom = '5px';
+                
+                const label = L.DomUtil.create('label', '', container);
+                const checkbox = L.DomUtil.create('input', '', label);
+                checkbox.type = 'checkbox';
+                checkbox.checked = true;
+                checkbox.dataset.bairro = nomeBairro;
+                checkboxes.push(checkbox);
+                
+                label.appendChild(document.createTextNode(' ' + nomeBairro));
+                
+                // Evitar que o mapa se mova ao interagir com o checkbox
+                L.DomEvent.disableClickPropagation(checkbox);
+                
+                // Atualizar a visibilidade quando o checkbox for alterado
+                L.DomEvent.on(checkbox, 'change', function() {
+                    if (this.checked) {
+                        gruposBairros[nomeBairro].addTo(mapa);
+                    } else {
+                        mapa.removeLayer(gruposBairros[nomeBairro]);
+                    }
+                });
+            });
+            
+            // Função para selecionar/deselecionar todos os bairros
+            L.DomEvent.on(todosCheckbox, 'change', function() {
+                const checked = this.checked;
+                checkboxes.forEach(checkbox => {
+                    checkbox.checked = checked;
+                    const nomeBairro = checkbox.dataset.bairro;
+                    if (checked) {
+                        gruposBairros[nomeBairro].addTo(mapa);
+                    } else {
+                        mapa.removeLayer(gruposBairros[nomeBairro]);
+                    }
+                });
+            });
+            
+            // Criar um controle personalizado e adicioná-lo ao mapa
+            const BairrosControl = L.Control.extend({
+                options: {
+                    position: 'topright'
+                },
+                onAdd: function() {
+                    return controlDiv;
+                }
+            });
+            
+            mapa.addControl(new BairrosControl());
+        }
+        
+        // Função para adicionar controle de transparência para as camadas
+        function adicionarControleTransparencia(overlayMaps) {
+            // Criar um painel de controle para os sliders de transparência
+            const controlDiv = L.DomUtil.create('div', 'leaflet-control leaflet-control-transparencia');
+            controlDiv.style.backgroundColor = 'white';
+            controlDiv.style.padding = '10px';
+            controlDiv.style.borderRadius = '5px';
+            controlDiv.style.boxShadow = '0 1px 5px rgba(0,0,0,0.4)';
+            controlDiv.style.width = '250px';
+            
+            // Título do controle e botão para esconder
+            const headerDiv = L.DomUtil.create('div', '', controlDiv);
+            headerDiv.style.display = 'flex';
+            headerDiv.style.justifyContent = 'space-between';
+            headerDiv.style.alignItems = 'center';
+            headerDiv.style.marginBottom = '8px';
+            
+            const titulo = L.DomUtil.create('div', '', headerDiv);
+            titulo.innerHTML = '<strong>Transparência das Camadas</strong>';
+            
+            // Botão para esconder/mostrar o conteúdo
+            const toggleButton = L.DomUtil.create('button', '', headerDiv);
+            toggleButton.innerHTML = '▼';
+            toggleButton.style.border = 'none';
+            toggleButton.style.background = '#f0f0f0';
+            toggleButton.style.borderRadius = '3px';
+            toggleButton.style.padding = '2px 5px';
+            toggleButton.style.cursor = 'pointer';
+            toggleButton.title = 'Esconder/Mostrar';
+            
+            // Conteúdo que será escondido/mostrado
+            const conteudoDiv = L.DomUtil.create('div', '', controlDiv);
+            
+            // Evitar que o mapa se mova ao interagir com o botão
+            L.DomEvent.disableClickPropagation(toggleButton);
+            
+            // Adicionar evento para esconder/mostrar o conteúdo
+            L.DomEvent.on(toggleButton, 'click', function() {
+                if (conteudoDiv.style.display === 'none') {
+                    conteudoDiv.style.display = 'block';
+                    toggleButton.innerHTML = '▼';
+                } else {
+                    conteudoDiv.style.display = 'none';
+                    toggleButton.innerHTML = '►';
+                }
+            });
+            
+            // Função para criar um slider para cada camada
+            function criarSlider(nome, camada, valorInicial) {
+                if (!camada) return;
+                
+                const container = L.DomUtil.create('div', '', conteudoDiv);
+                container.style.marginBottom = '5px';
+                
+                const label = L.DomUtil.create('label', '', container);
+                label.innerHTML = nome + ': ';
+                label.style.display = 'block';
+                label.style.marginBottom = '2px';
+                
+                const slider = L.DomUtil.create('input', '', container);
+                slider.type = 'range';
+                slider.min = '0';
+                slider.max = '100';
+                slider.value = valorInicial;
+                slider.style.width = '100%';
+                
+                // Valor atual
+                const valorAtual = L.DomUtil.create('span', '', container);
+                valorAtual.innerHTML = valorInicial + '%';
+                valorAtual.style.fontSize = '12px';
+                valorAtual.style.float = 'right';
+                
+                // Evitar que o mapa se mova ao interagir com o slider
+                L.DomEvent.disableClickPropagation(slider);
+                L.DomEvent.disableScrollPropagation(slider);
+                
+                // Atualizar a transparência quando o slider for movido
+                L.DomEvent.on(slider, 'input', function() {
+                    const opacidade = this.value / 100;
+                    if (nome === 'Bairros') {
+                        // Para a camada de bairros, precisamos atualizar cada bairro individual
+                        Object.values(camada.getLayers()).forEach(layer => {
+                            if (layer instanceof L.LayerGroup) {
+                                layer.eachLayer(l => {
+                                    if (l.setStyle) {
+                                        l.setStyle({ fillOpacity: opacidade });
+                                    }
+                                });
+                            }
+                        });
+                    } else {
+                        camada.setStyle({ fillOpacity: opacidade });
+                    }
+                    valorAtual.innerHTML = this.value + '%';
+                });
+            }
+            
+            // Criar sliders para cada camada
+            map.eachLayer(function(layer) {
+                if (layer instanceof L.GeoJSON) {
+                    // Identificar a camada pelo seu estilo
+                    if (layer.options && layer.options.style) {
+                        const estilo = layer.options.style({});
+                        const valorInicial = Math.round(estilo.fillOpacity * 100);
+                        
+                        // Determinar o nome da camada
+                        let nomeCamada = '';
+                        for (const [key, value] of Object.entries(overlayMaps)) {
+                            if (value === layer) {
+                                nomeCamada = key;
+                                break;
+                            }
+                        }
+                        
+                        if (nomeCamada) {
+                            criarSlider(nomeCamada, layer, valorInicial);
+                        }
+                    }
+                }
+            });
+            
+            // Criar um controle personalizado e adicioná-lo ao mapa
+            const TransparenciaControl = L.Control.extend({
+                options: {
+                    position: 'topright'
+                },
+                onAdd: function() {
+                    return controlDiv;
+                }
+            });
+            
+            map.addControl(new TransparenciaControl());
+        }
+    </script>
+</body>
+</html>
