@@ -381,6 +381,46 @@
             // Conteúdo do seletor de cores
             const coresPaletaDiv = L.DomUtil.create('div', '', coresContainer);
             
+            // Seletor de camadas para aplicar cores
+            const seletorCamadasDiv = L.DomUtil.create('div', '', coresPaletaDiv);
+            seletorCamadasDiv.style.marginBottom = '10px';
+            seletorCamadasDiv.style.borderBottom = '1px solid #eee';
+            seletorCamadasDiv.style.paddingBottom = '8px';
+            
+            const tituloSeletor = L.DomUtil.create('div', '', seletorCamadasDiv);
+            tituloSeletor.innerHTML = '<strong>Aplicar cor às camadas:</strong>';
+            tituloSeletor.style.marginBottom = '5px';
+            tituloSeletor.style.fontSize = '12px';
+            
+            // Checkboxes para selecionar camadas
+            const camadasDisponiveis = [
+                { nome: 'Bairros', key: 'bairros' },
+                { nome: 'Município', key: 'municipio' },
+                { nome: 'Inundação Alto Risco', key: 'altoRisco' },
+                { nome: 'Inundação Muito Alto Risco', key: 'muitoAltoRisco' }
+            ];
+            
+            const checkboxesCamadas = {};
+            
+            camadasDisponiveis.forEach(camada => {
+                const containerCamada = L.DomUtil.create('div', '', seletorCamadasDiv);
+                containerCamada.style.marginBottom = '3px';
+                
+                const labelCamada = L.DomUtil.create('label', '', containerCamada);
+                labelCamada.style.fontSize = '11px';
+                labelCamada.style.cursor = 'pointer';
+                
+                const checkboxCamada = L.DomUtil.create('input', '', labelCamada);
+                checkboxCamada.type = 'checkbox';
+                checkboxCamada.checked = camada.key === 'bairros'; // Bairros selecionado por padrão
+                checkboxesCamadas[camada.key] = checkboxCamada;
+                
+                labelCamada.appendChild(document.createTextNode(' ' + camada.nome));
+                
+                // Evitar que o mapa se mova ao interagir com o checkbox
+                L.DomEvent.disableClickPropagation(checkboxCamada);
+            });
+            
             // Cores disponíveis
             const cores = [
                 '#FFFFFF', // Branco
@@ -409,21 +449,47 @@
                 // Evitar que o mapa se mova ao interagir com a cor
                 L.DomEvent.disableClickPropagation(corBox);
                 
-                // Aplicar a cor aos bairros quando clicada
+                // Aplicar a cor às camadas selecionadas quando clicada
                 L.DomEvent.on(corBox, 'click', function() {
-                    // Aplicar a cor a todos os bairros selecionados
-                    checkboxes.forEach(checkbox => {
-                        if (checkbox.checked) {
-                            const nomeBairro = checkbox.dataset.bairro;
-                            const layer = bairrosIndividuais[nomeBairro];
-                            if (layer) {
-                                layer.setStyle({
-                                    fillColor: cor,
-                                    color: cor
-                                });
+                    // Aplicar cor aos bairros se selecionado
+                    if (checkboxesCamadas.bairros.checked) {
+                        checkboxes.forEach(checkbox => {
+                            if (checkbox.checked) {
+                                const nomeBairro = checkbox.dataset.bairro;
+                                const layer = bairrosIndividuais[nomeBairro];
+                                if (layer) {
+                                    layer.setStyle({
+                                        fillColor: cor,
+                                        color: cor
+                                    });
+                                }
                             }
-                        }
-                    });
+                        });
+                    }
+                    
+                    // Aplicar cor ao município se selecionado
+                    if (checkboxesCamadas.municipio.checked && camadaMunicipioLeaflet) {
+                        camadaMunicipioLeaflet.setStyle({
+                            fillColor: cor,
+                            color: cor
+                        });
+                    }
+                    
+                    // Aplicar cor à inundação alto risco se selecionado
+                    if (checkboxesCamadas.altoRisco.checked && camadaInundacaoAltoRiscoLeaflet) {
+                        camadaInundacaoAltoRiscoLeaflet.setStyle({
+                            fillColor: cor,
+                            color: cor
+                        });
+                    }
+                    
+                    // Aplicar cor à inundação muito alto risco se selecionado
+                    if (checkboxesCamadas.muitoAltoRisco.checked && camadaInundacaoMuitoAltoRiscoLeaflet) {
+                        camadaInundacaoMuitoAltoRiscoLeaflet.setStyle({
+                            fillColor: cor,
+                            color: cor
+                        });
+                    }
                 });
             });
             
