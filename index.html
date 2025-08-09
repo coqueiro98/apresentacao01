@@ -190,6 +190,7 @@
         function inicializarMapaComCamadas() {
             // Criando as camadas
             let camadaMunicipioLeaflet, camadaBairrosLeaflet, camadaInundacaoAltoRiscoLeaflet, camadaInundacaoMuitoAltoRiscoLeaflet;
+            let bairrosIndividuais = {}, gruposBairros = {};
             const overlayMaps = {};
             
             // Camada do Município
@@ -211,9 +212,6 @@
 
             // Camada de Bairros com controle individual
             if (camadaBairros) {
-                // Armazenar referências para cada bairro
-                const bairrosIndividuais = {};
-                const gruposBairros = {};
                 
                 // Criar um grupo para todos os bairros
                 const grupoBairrosTodos = L.layerGroup();
@@ -249,9 +247,6 @@
                 
                 // Adicionar a camada principal ao controle de camadas
                 overlayMaps["Bairros"] = grupoBairrosTodos;
-                
-                // Criar um controle personalizado para os bairros individuais
-                criarControleBairros(bairrosIndividuais, gruposBairros, map);
             }
 
             // Camada de Inundação - Alto Risco
@@ -284,12 +279,21 @@
             // Escala
             L.control.scale({ position: 'bottomleft' }).addTo(map);
             
+            // Criar controle personalizado para os bairros individuais (se existir)
+            if (camadaBairros) {
+                criarControleBairros(bairrosIndividuais, gruposBairros, map, {
+                    municipio: camadaMunicipioLeaflet,
+                    altoRisco: camadaInundacaoAltoRiscoLeaflet,
+                    muitoAltoRisco: camadaInundacaoMuitoAltoRiscoLeaflet
+                });
+            }
+            
             // Adicionar controle de transparência para cada camada
             adicionarControleTransparencia(overlayMaps);
         }
         
         // Função para criar controle personalizado para os bairros
-        function criarControleBairros(bairrosIndividuais, gruposBairros, mapa) {
+        function criarControleBairros(bairrosIndividuais, gruposBairros, mapa, camadas) {
             // Criar um painel de controle para os bairros
             const controlDiv = L.DomUtil.create('div', 'leaflet-control leaflet-control-bairros');
             controlDiv.style.backgroundColor = 'white';
@@ -468,24 +472,24 @@
                     }
                     
                     // Aplicar cor ao município se selecionado
-                    if (checkboxesCamadas.municipio.checked && camadaMunicipioLeaflet) {
-                        camadaMunicipioLeaflet.setStyle({
+                    if (checkboxesCamadas.municipio.checked && camadas.municipio) {
+                        camadas.municipio.setStyle({
                             fillColor: cor,
                             color: cor
                         });
                     }
                     
                     // Aplicar cor à inundação alto risco se selecionado
-                    if (checkboxesCamadas.altoRisco.checked && camadaInundacaoAltoRiscoLeaflet) {
-                        camadaInundacaoAltoRiscoLeaflet.setStyle({
+                    if (checkboxesCamadas.altoRisco.checked && camadas.altoRisco) {
+                        camadas.altoRisco.setStyle({
                             fillColor: cor,
                             color: cor
                         });
                     }
                     
                     // Aplicar cor à inundação muito alto risco se selecionado
-                    if (checkboxesCamadas.muitoAltoRisco.checked && camadaInundacaoMuitoAltoRiscoLeaflet) {
-                        camadaInundacaoMuitoAltoRiscoLeaflet.setStyle({
+                    if (checkboxesCamadas.muitoAltoRisco.checked && camadas.muitoAltoRisco) {
+                        camadas.muitoAltoRisco.setStyle({
                             fillColor: cor,
                             color: cor
                         });
